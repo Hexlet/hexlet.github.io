@@ -32,7 +32,7 @@ OpenCode даёт набор бесплатных моделей. Для них 
 
 Состав бесплатных моделей OpenCode меняет, поэтому модель из урока через месяц может пропасть из списка. Актуальный список лежит в [документации OpenCode](https://opencode.ai/docs/zen/). Если модели из урока нет, возьмите любую другую бесплатную.
 
-В GitHub Actions бесплатные модели работают плохо. Первая версия OpenCode их там больше не поддерживает, а во второй их урезают по адресам дата-центров, к которым относятся и серверы GitHub (подробности в [issue OpenCode](https://github.com/anomalyco/opencode/issues/56719)). Для [агента в GitHub Actions](#агент-в-github-actions) берите платную модель.
+В GitHub Actions бесплатные модели работают плохо, потому что их урезают по адресам дата-центров, к которым относятся и серверы GitHub (подробности в [issue OpenCode](https://github.com/anomalyco/opencode/issues/56719)). Для [агента в GitHub Actions](#агент-в-github-actions) берите платную модель.
 
 У бесплатных моделей есть дневной лимит запросов. Кроме того, запросы к части из них OpenCode и авторы моделей используют для обучения, поэтому личные данные, пароли и чужой закрытый код туда не отправляйте.
 
@@ -158,61 +158,13 @@ OpenCode Console  Default             stored
 
 ## Агент в GitHub Actions
 
-OpenCode можно запускать в своём репозитории на GitHub. Агент работает на серверах GitHub и отвечает на комментарий в задаче или пулреквесте, а воркфлоу можно настроить и на запуск по каждому пулреквесту или по расписанию.
+OpenCode можно запускать в своём репозитории на GitHub. Агент работает на серверах GitHub и отвечает на комментарий в задаче или пулреквесте, а воркфлоу можно настроить и на запуск по каждому пулреквесту или по расписанию. Воркфлоу ставит OpenCode пакетом `@opencode/cli` и вызывает агента командой `opencode run`, как описано в [разделе про CI документации OpenCode](https://opencode.ai/docs/cli/commands/#ci).
 
-С 27 октября 2026 года команда OpenCode прекратила поддержку GitHub Action и приложения OpenCode GitHub App (см. [issue OpenCode](https://github.com/anomalyco/opencode/issues/57911)). Во второй версии нет команд `opencode github install` и `opencode github run`, а страница `opencode.ai/docs/github` теперь ведёт в архив первой версии. Поэтому приложение в репозиторий ставить не нужно. Воркфлоу сам устанавливает консольную программу `@opencode/cli` закреплённой версии и вызывает её командой `opencode run`. Закреплять версию стоит, потому что иначе любой новый выпуск OpenCode изменит поведение агента во всех ваших репозиториях сразу.
+Готовые воркфлоу лежат в репозитории [opencode-github-workflows](https://github.com/hexlet-components/opencode-github-workflows). Агент там отвечает на команду `/oc` ([opencode.yml](https://github.com/hexlet-components/opencode-github-workflows/blob/main/.github/workflows/opencode.yml)), разбирает новые задачи, проверяет пулреквесты и раз в неделю проводит аудит, а на вкладке Actions видно, как прошли эти запуски. Репозиторий публичный, поэтому агента в нём может вызвать только тот, чей логин записан в переменной `AGENT_USERS`. Если копируете воркфлоу к себе, замените эту проверку условием на владельца репозитория `github.event.comment.user.login == github.repository_owner`.
 
-Для запуска в воркфлоу нужны три флага команды `opencode run`, подробнее они описаны в [разделе про CI документации](https://opencode.ai/docs/cli/commands/#ci). Флаг `--standalone` запускает приватный сервер OpenCode внутри шага. Флаг `--auto` разрешает всё, что явно не запрещено, потому что на сервере GitHub некому подтверждать действия. Флаг `--archived` убирает сессию из списка ваших сессий. Модель выбирается флагом `--model`.
+Воркфлоу нужны два секрета. Первый это ключ модели, о нём рассказано ниже. Второй нужен, когда агент отправляет ветку или открывает пулреквест. Комментарии агент публикует через встроенный токен `GITHUB_TOKEN`, а события от этого токена новых воркфлоу не запускают. Поэтому ответ агента с командой `/oc` не вызывает агента повторно, но и на пулреквесте, открытом этим токеном, не запустятся проверки и ревью. Для веток и пулреквестов выпустите в GitHub [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) и сохраните его в секрет `AGENT_GITHUB_TOKEN`. Дайте токену доступ только к своему репозиторию и права на чтение и запись для **Contents** и **Pull requests**, больше ничего. Подробнее о встроенном токене написано в [документации GitHub](https://docs.github.com/en/actions/concepts/security/github_token).
 
-Вот минимальный воркфлоу `.github/workflows/opencode.yml`. Он отвечает на комментарий с `/oc` в задаче.
-
-```yaml
-name: opencode
-
-on:
-  issue_comment:
-    types: [created]
-
-permissions:
-  contents: read
-  issues: write
-
-jobs:
-  opencode:
-    if: >-
-      github.event.issue.pull_request == null &&
-      github.event.comment.user.type != 'Bot' &&
-      contains(fromJSON('["OWNER","COLLABORATOR","MEMBER"]'), github.event.comment.author_association) &&
-      contains(github.event.comment.body, '/oc')
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24.x
-      - name: Install OpenCode
-        run: npm install --global @opencode/cli@2.5.1
-      - name: Answer the comment
-        env:
-          OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Nobody answers a question on the runner.
-          OPENCODE_CONFIG_CONTENT: '{"permissions":[{"action":"question","resource":"*","effect":"deny"}]}'
-          ISSUE: ${{ github.event.issue.number }}
-          COMMENT: ${{ github.event.comment.body }}
-        run: |
-          opencode run --standalone --auto --archived --model opencode/deepseek-v4.1-flash \
-            "Ответь на комментарий в issue $ISSUE репозитория $GITHUB_REPOSITORY. Прочитай issue командой gh issue view и опубликуй ответ командой gh issue comment. Комментарий: $COMMENT"
-```
-
-Условие `if:` пропускает только комментарии не от ботов, оставленные владельцем, участником или приглашённым соавтором репозитория, и только с командой `/oc`. Без этого фильтра любой посторонний комментарий запускал бы агента за ваш счёт. Текст комментария передаётся через переменную окружения `COMMENT`, а не вставляется в команду напрямую, чтобы чужой текст не превратился в команду оболочки. Переменная `OPENCODE_CONFIG_CONTENT` запрещает агенту задавать вопросы, потому что на сервере GitHub ответить на них некому. Агент публикует ответ сам командой `gh issue comment` с токеном `GITHUB_TOKEN`. Права на запись нужны только в задачах (`issues: write`), а OpenCode GitHub App и права `id-token: write` больше не нужны.
-
-События от `GITHUB_TOKEN` не запускают новые воркфлоу. Поэтому ответ агента с командой `/oc` не вызовет агента повторно, а это защищает от бесконечной цепочки запусков. Но если агент должен отправить ветку или открыть пулреквест, на которых запустятся CI и ревью, `GITHUB_TOKEN` не подходит. Для этого выпустите в GitHub [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) и сохраните его в отдельный секрет, например `AGENT_GITHUB_TOKEN`. Дайте токену доступ только к своему репозиторию и права на чтение и запись для **Contents** и **Pull requests**, больше ничего. Подробнее о том, чем токен воркфлоу отличается от личного, написано в [документации GitHub](https://docs.github.com/en/actions/concepts/security/github_token).
-
-Полный набор воркфлоу лежит в репозитории [opencode-github-workflows](https://github.com/hexlet-components/opencode-github-workflows). Там агент отвечает на `/oc`, разбирает новые задачи, проверяет пулреквесты и раз в неделю проводит аудит, и на вкладке Actions видно, как эти запуски прошли. В этом публичном репозитории агента может вызвать только тот, чей логин записан в переменной `AGENT_USERS`. Если копируете воркфлоу к себе, замените эту проверку условием на владельца репозитория `github.event.comment.user.login == github.repository_owner`.
-
-Модель задаётся флагом `--model`, и от её провайдера зависит имя секрета с ключом. Для `opencode/<модель>` нужен секрет `OPENCODE_API_KEY`, он передан в примере выше. Модели других провайдеров ждут ключ в своей переменной окружения, например `OPENAI_API_KEY` или `ANTHROPIC_API_KEY`.
+Модель задаётся флагом `--model`, и от её провайдера зависит имя секрета с ключом. Для `opencode/<модель>` нужен секрет `OPENCODE_API_KEY`. Модели других провайдеров ждут ключ в своей переменной окружения, например `OPENAI_API_KEY` или `ANTHROPIC_API_KEY`.
 
 Секрет добавляется в репозитории на GitHub: **Settings → Secrets and variables → Actions**, кнопка **New repository secret**.
 
@@ -234,7 +186,7 @@ jobs:
 
 - Ошибка лимита на бесплатной модели означает, что кончился дневной лимит запросов. Повторите запуск позже или переключитесь на платную модель.
 - `429 Policy budget exceeded` в пространстве **Hexlet Students** означает, что закончился месячный бюджет. Новый ключ не поможет, потому что все ключи тратят один бюджет. Дождитесь первого числа или напишите куратору.
-- «Reconnect OpenCode Console to continue» означает, что вторая версия не приняла ключ из секрета. Выпустите ключ заново по шагам выше и замените значение секрета `OPENCODE_API_KEY`.
+- «Reconnect OpenCode Console to continue» означает, что OpenCode не принял ключ из секрета. Выпустите ключ заново по шагам выше и замените значение секрета `OPENCODE_API_KEY`.
 - `401` означает, что ключ истёк или отозван. Выпустите новый ключ по шагам выше и замените значение секрета.
 
 Если ключ попал к посторонним, удалите его в блоке **Personal API keys** и выпустите новый. Старый перестаёт работать сразу. Когда вы покидаете пространство **Hexlet Students**, ключи этого пространства отзываются автоматически.
