@@ -210,6 +210,8 @@ jobs:
 
 События от `GITHUB_TOKEN` не запускают новые воркфлоу. Поэтому ответ агента с командой `/oc` не вызовет агента повторно, а это защищает от бесконечной цепочки запусков. Но если агент должен отправить ветку или открыть пулреквест, на которых запустятся CI и ревью, `GITHUB_TOKEN` не подходит. Для этого выпустите в GitHub [fine-grained personal access token](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens) и сохраните его в отдельный секрет, например `AGENT_GITHUB_TOKEN`. Дайте токену доступ только к своему репозиторию и права на чтение и запись для **Contents** и **Pull requests**, больше ничего. Подробнее о том, чем токен воркфлоу отличается от личного, написано в [документации GitHub](https://docs.github.com/en/actions/concepts/security/github_token).
 
+Полный набор воркфлоу лежит в репозитории [opencode-github-workflows](https://github.com/hexlet-components/opencode-github-workflows). Там агент отвечает на `/oc`, разбирает новые задачи, проверяет пулреквесты и раз в неделю проводит аудит, и на вкладке Actions видно, как эти запуски прошли. В этом публичном репозитории агента может вызвать только тот, чей логин записан в переменной `AGENT_USERS`. Если копируете воркфлоу к себе, замените эту проверку условием на владельца репозитория `github.event.comment.user.login == github.repository_owner`.
+
 Модель задаётся флагом `--model`, и от её провайдера зависит имя секрета с ключом. Для `opencode/<модель>` нужен секрет `OPENCODE_API_KEY`, он передан в примере выше. Модели других провайдеров ждут ключ в своей переменной окружения, например `OPENAI_API_KEY` или `ANTHROPIC_API_KEY`.
 
 Секрет добавляется в репозитории на GitHub: **Settings → Secrets and variables → Actions**, кнопка **New repository secret**.
@@ -246,3 +248,5 @@ jobs:
 [Документация OpenCode](https://opencode.ai/docs/)
 
 [Запуск OpenCode в CI](https://opencode.ai/docs/cli/commands/#ci)
+
+[Пример воркфлоу агента OpenCode](https://github.com/hexlet-components/opencode-github-workflows)
